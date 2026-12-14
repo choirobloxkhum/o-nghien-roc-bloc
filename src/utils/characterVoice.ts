@@ -20,16 +20,29 @@ export function getCurrentPlayingVoiceCharId(): string | null {
   return currentPlayingCharId;
 }
 
+export function normalizeVoiceUrl(voiceUrl: string): string {
+  const driveFileMatch = voiceUrl.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (driveFileMatch?.[1]) {
+    return `/api/voice/drive/${driveFileMatch[1]}`;
+  }
+  const driveIdMatch = voiceUrl.match(/drive\.google\.com\/uc\?.*?[?&]id=([a-zA-Z0-9_-]+)/);
+  if (driveIdMatch?.[1]) {
+    return `/api/voice/drive/${driveIdMatch[1]}`;
+  }
+  return voiceUrl;
+}
+
 export function playCharacterVoice(
   character: RPCharacter | { id: string; voiceUrl?: string; name?: string; avatarUrl?: string },
   onEndedCallback?: () => void
 ): boolean {
   if (typeof window === 'undefined') return false;
 
-  const voiceUrl = 'voiceUrl' in character ? character.voiceUrl : undefined;
-  if (!voiceUrl) {
+  const rawVoiceUrl = 'voiceUrl' in character ? character.voiceUrl : undefined;
+  if (!rawVoiceUrl) {
     return false;
   }
+  const voiceUrl = normalizeVoiceUrl(rawVoiceUrl);
 
   // If already playing this exact character, stop or replay
   if (currentAudio && currentPlayingCharId === character.id) {

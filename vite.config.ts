@@ -2,12 +2,37 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+function disableHmrClientWsPlugin(): Plugin {
+  let hmrDisabled = false;
+  return {
+    name: 'disable-hmr-client-ws',
+    apply: 'serve',
+    configResolved(config) {
+      hmrDisabled = config.server.hmr === false;
+    },
+    transform(code, id) {
+      if (hmrDisabled && id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
+        return code.replace(
+          /const transport = normalizeModuleRunnerTransport\(\s*\(\(\) => \{[\s\S]*?\}\)\(\)\s*\);/,
+          `const transport = {
+  async connect() {},
+  async disconnect() {},
+  async send() {},
+  async invoke() {}
+};`
+        );
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
     base: './',
     plugins: [
+      disableHmrClientWsPlugin(),
       react(),
       tailwindcss(),
       VitePWA({

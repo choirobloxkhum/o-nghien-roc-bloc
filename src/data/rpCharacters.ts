@@ -61,6 +61,26 @@ export const MONG_CHE_CHARACTER: RPCharacter = {
 // và gắn cờ isNew: true, cornerTag: 'MỚI' để hiển thị tag nổi bật ở góc phải trên cùng ảnh (tối đa 3 nhân vật).
 export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
   {
+    id: 'char-22-cha-geonwoo',
+    name: 'Cha Geonwoo',
+    avatarUrl: 'https://i.ibb.co/mC1BSkZ6/from-Pix-AI-2089148046046691674-1.png',
+    roleTag: 'Nhân thú',
+    tags: ['Ngọt', 'nhân thú', 'quen từ bé', 'động dục', 'thỏ x cáo'],
+    tagline: '',
+    robuxDonations: 0,
+    personality: 'Ngọt, nhân thú, quen từ bé, động dục, thỏ x cáo',
+    plotTitle: '',
+    plotSummary: 'Lần sau...tớ sẽ không cắn má cậu nữa đâu',
+    fullPlot: '',
+    sampleDialogue: [],
+    playUrl: 'https://aistudio.google.com/app/prompts?state=%7B%22ids%22:%5B%221yEhQF4YTa-eJB3fzaChbuoU3m--SsFJU%22%5D,%22action%22:%22open%22,%22userId%22:%22102834450421569886676%22,%22resourceKeys%22:%7B%7D%7D&usp=sharing',
+    plotUrl: 'https://www.facebook.com/share/p/18n8FuoP3v/',
+    voiceUrl: 'https://drive.google.com/file/d/10RKSF9pcuGSRNtbUkAkjNMVTgeJ352CA/view?usp=sharing',
+    createdAt: now + 11000,
+    isNew: true,
+    cornerTag: 'MỚI',
+  },
+  {
     id: 'char-21-hayton-donovan',
     name: 'Hayton Donovan',
     avatarUrl: 'https://i.ibb.co/NdwfZ5wK/from-Pix-AI-2071749386579919454-1.png',
@@ -121,8 +141,6 @@ export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
     hasWarningPlayButton: true,
     warningPlayMessage: 'Nhân vật này chứa các yếu tố được coi là "lệch lạc" so với các tiêu chuẩn đạo đức thông thường. Rất mong bạn cân nhắc kỹ, đảm bảo tinh thần thoải mái nhất và giữ vững nhận thức phân biệt rõ ràng giữa thực tế và RP (Roleplay) trước khi bắt đầu.',
     createdAt: now + 8000,
-    isNew: true,
-    cornerTag: 'MỚI',
   },
   {
     id: 'char-18-victor-laurent',

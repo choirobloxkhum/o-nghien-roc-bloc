@@ -571,6 +571,50 @@ app.post('/api/artworks/clear-all', async (req, res) => {
 });
 
 // ==========================================
+// GOOGLE DRIVE VOICE PROXY API
+// ==========================================
+
+app.get('/api/voice/drive/:fileId', async (req, res) => {
+  try {
+    const { fileId } = req.params;
+    if (!fileId || !/^[a-zA-Z0-9_-]+$/.test(fileId)) {
+      return res.status(400).json({ success: false, message: 'Invalid Drive fileId' });
+    }
+
+    const driveUrl = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`;
+    const upstreamHeaders: Record<string, string> = {};
+    if (req.headers.range) {
+      upstreamHeaders['Range'] = String(req.headers.range);
+    }
+
+    const upstream = await fetch(driveUrl, {
+      headers: upstreamHeaders,
+      redirect: 'follow',
+    });
+
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(upstream.status).end();
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
+    res.setHeader('Content-Type', contentType.includes('audio') ? contentType : 'audio/mpeg');
+    const contentLength = upstream.headers.get('content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    const contentRange = upstream.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    res.status(upstream.status);
+    const arrayBuffer = await upstream.arrayBuffer();
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err) {
+    console.error('[Drive Voice Proxy Error]:', err);
+    res.status(500).json({ success: false, error: 'Failed to stream voice audio' });
+  }
+});
+
+// ==========================================
 // 12. COMMAND LIBRARY (KHO LỆNH) & AI GENERATOR API
 // ==========================================
 
@@ -634,7 +678,11 @@ app.post('/api/ai/command-chat', async (req, res) => {
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch: null,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
