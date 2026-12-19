@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { Sparkles, Users, Search, X, Flame, SunMedium, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, AlertTriangle, BookOpen, Volume2, MessageCircle, ShieldCheck } from 'lucide-react';
+import { Sparkles, Users, Search, X, Flame, SunMedium, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Lock, AlertTriangle, BookOpen, Volume2, MessageCircle, ShieldCheck, Heart, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RPCharacter } from '../types';
 import { RPTopNavBar } from './RPTopNavBar';
@@ -104,6 +104,7 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
   }, [searchQuery]);
 
   const [activeCategory, setActiveCategory] = useState<'all' | 'locked' | 'hiendai' | 'hocduong' | 'cotrang' | 'vnxua' | 'ngot' | 'nguoc' | 'khac' | 'f7'>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'popular'>('newest');
   const [isGachaOpen, setIsGachaOpen] = useState(false);
   const [isNgocHoangModalOpen, setIsNgocHoangModalOpen] = useState(false);
   const [isImperialEdictOpen, setIsImperialEdictOpen] = useState(false);
@@ -200,10 +201,10 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Reset page to 1 when filters or mode changes
+  // Reset page to 1 when filters, sort or mode changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, activeCategory, isHellMode]);
+  }, [searchQuery, activeCategory, sortBy, isHellMode]);
 
   // Smooth scroll to character from Imperial Edict or direct links
   const scrollToCharacter = useCallback((charId: string) => {
@@ -217,6 +218,7 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
     setSearchQuery('');
     setDebouncedSearchQuery('');
     setActiveCategory('all');
+    setSortBy('newest');
     setActiveSubTab('home');
 
     // Find the character index in normal mode
@@ -599,10 +601,10 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
     return list;
   }, [activeModeCharacters, leaderboardInfo.topIds, sortedByRobux]);
 
-  // Filtered characters for "Các chồng" section
+  // Filtered and sorted characters for "Các chồng" section
   const filteredCharacters = useMemo(() => {
     const q = debouncedSearchQuery.trim().toLowerCase();
-    return activeModeCharacters.filter((char) => {
+    const list = activeModeCharacters.filter((char) => {
       const matchSearch =
         !q ||
         char.name.toLowerCase().includes(q) ||
@@ -624,7 +626,15 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
 
       return true;
     });
-  }, [activeModeCharacters, debouncedSearchQuery, activeCategory]);
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'popular') {
+        const diff = (b.robuxDonations || 0) - (a.robuxDonations || 0);
+        if (diff !== 0) return diff;
+      }
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }, [activeModeCharacters, debouncedSearchQuery, activeCategory, sortBy]);
 
   // Pagination logic
   const totalPages = Math.ceil(filteredCharacters.length / itemsPerPage);
@@ -959,36 +969,91 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
         >
           {/* Section Subheader & Filters */}
           <div
-            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6 pb-3 sm:pb-4 border-b ${
+            className={`flex flex-col gap-3 sm:gap-4 mb-4 sm:mb-6 pb-3 sm:pb-4 border-b ${
               isHellMode ? 'border-red-900/50' : 'border-slate-100'
             }`}
           >
-            <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Row 1: Section Title + Sort Toggle */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <div
+                  className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center shadow-xs sm:shadow-md text-white shrink-0 ${
+                    isHellMode
+                      ? 'bg-gradient-to-tr from-red-600 via-purple-600 to-amber-500 shadow-[0_0_15px_rgba(220,38,38,0.6)]'
+                      : 'bg-gradient-to-tr from-sky-500 to-sky-400'
+                  }`}
+                >
+                  {isHellMode ? <Flame className="w-4 h-4 sm:w-5 sm:h-5 fill-white" /> : <Users className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />}
+                </div>
+                <div className="min-w-0">
+                  <h2 className={`text-lg sm:text-2xl font-black tracking-tight ${isHellMode ? 'text-purple-100' : 'text-slate-900'}`}>
+                    {isHellMode ? 'Các chồng dâm' : 'Các chồng'}
+                  </h2>
+                  <span className={`text-[11px] sm:text-sm font-medium ${isHellMode ? 'text-purple-300/80' : 'text-slate-500'}`}>
+                    {searchQuery
+                      ? `Kết quả tìm kiếm cho "${searchQuery}" (${filteredCharacters.length})`
+                      : isHellMode
+                      ? 'Danh sách các chồng hư hỏng cần "phạt"'
+                      : 'Danh sách lưu giữ các slot nhân vật Roleplay'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Sort Mode Switcher: Mới nhất | Được yêu thích nhất */}
               <div
-                className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center shadow-xs sm:shadow-md text-white ${
+                role="group"
+                aria-label="Chế độ sắp xếp nhân vật"
+                className={`inline-flex items-center p-1 rounded-xl border self-start sm:self-auto shrink-0 ${
                   isHellMode
-                    ? 'bg-gradient-to-tr from-red-600 via-purple-600 to-amber-500 shadow-[0_0_15px_rgba(220,38,38,0.6)]'
-                    : 'bg-gradient-to-tr from-sky-500 to-sky-400'
+                    ? 'bg-[#0f0314]/85 border-red-900/60'
+                    : 'bg-slate-100/90 border-slate-200/80'
                 }`}
               >
-                {isHellMode ? <Flame className="w-4 h-4 sm:w-5 sm:h-5 fill-white" /> : <Users className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />}
-              </div>
-              <div>
-                <h2 className={`text-lg sm:text-2xl font-black tracking-tight ${isHellMode ? 'text-purple-100' : 'text-slate-900'}`}>
-                  {isHellMode ? 'Các chồng dâm' : 'Các chồng'}
-                </h2>
-                <span className={`text-[11px] sm:text-sm font-medium ${isHellMode ? 'text-purple-300/80' : 'text-slate-500'}`}>
-                  {searchQuery
-                    ? `Kết quả tìm kiếm cho "${searchQuery}" (${filteredCharacters.length})`
-                    : isHellMode
-                    ? 'Danh sách các chồng hư hỏng cần "phạt"'
-                    : 'Danh sách lưu giữ các slot nhân vật Roleplay'}
-                </span>
+                <button
+                  id="sort-btn-newest"
+                  type="button"
+                  onClick={() => {
+                    playUiClick(soundEnabled);
+                    setSortBy('newest');
+                  }}
+                  className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap active:scale-95 ${
+                    sortBy === 'newest'
+                      ? isHellMode
+                        ? 'bg-gradient-to-r from-red-600 to-purple-600 text-white shadow-sm'
+                        : 'bg-sky-600 text-white shadow-sm'
+                      : isHellMode
+                      ? 'text-purple-200/80 hover:text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Mới nhất</span>
+                </button>
+                <button
+                  id="sort-btn-popular"
+                  type="button"
+                  onClick={() => {
+                    playUiClick(soundEnabled);
+                    setSortBy('popular');
+                  }}
+                  className={`px-2.5 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap active:scale-95 ${
+                    sortBy === 'popular'
+                      ? isHellMode
+                        ? 'bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white shadow-sm'
+                        : 'bg-rose-500 text-white shadow-sm'
+                      : isHellMode
+                      ? 'text-purple-200/80 hover:text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 stroke-[2.5] ${sortBy === 'popular' ? 'fill-white' : ''}`} />
+                  <span>Được yêu thích nhất</span>
+                </button>
               </div>
             </div>
 
-            {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 sm:pb-0 hide-scrollbar -mx-1 px-1">
+            {/* Row 2: Category Filter Pills */}
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1.5 custom-tag-scrollbar -mx-1 px-1">
               {[
                 { key: 'all', label: `Tất cả (${activeModeCharacters.length})` },
                 { key: 'locked', label: '🔒' },
@@ -1004,7 +1069,7 @@ export const RPCharacterHub: React.FC<RPCharacterHubProps> = ({
                 <button
                   key={cat.key}
                   onClick={() => setActiveCategory(cat.key as any)}
-                  className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap ${
+                  className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap shrink-0 ${
                     activeCategory === cat.key
                       ? isHellMode
                         ? 'bg-gradient-to-r from-red-600 via-purple-600 to-amber-500 text-white shadow-[0_0_12px_rgba(220,38,38,0.6)] border-t border-white/30'
