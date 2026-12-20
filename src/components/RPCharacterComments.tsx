@@ -14,13 +14,21 @@ import {
   MessageCircle,
   Reply,
   CornerDownRight,
+  Crown,
+  AlertTriangle,
+  ImagePlus,
 } from 'lucide-react';
 import {
   CharacterComment,
+  ADMIN_DISPLAY_NAME,
   subscribeToCharacterComments,
   postCharacterComment,
+  deleteCharacterComment,
+  prepareCommentImage,
   getCommentRateLimitRemaining,
 } from '../services/commentsApi';
+import { useAuth } from '../context/AuthContext';
+import { MONG_CHE_CHARACTER } from '../data/rpCharacters';
 
 interface RPCharacterCommentsProps {
   characterId: string;
@@ -59,6 +67,7 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
   commentCount = 0,
   hasPassword = false,
 }) => {
+  const { isAdmin } = useAuth();
   const isLockedChar =
     hasPassword ||
     characterId === 'char-11-lucifer' ||
@@ -67,6 +76,13 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
   const [comments, setComments] = useState<CharacterComment[]>([]);
   const [visibleCommentsCount, setVisibleCommentsCount] = useState(15);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Admin delete confirmation state (single target comment only)
+  const [pendingDelete, setPendingDelete] = useState<CharacterComment | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Image lightbox state for viewing uploaded comment images in full size
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
 
   // Replying state (reply to a comment or thread)
   const [replyingTo, setReplyingTo] = useState<{
@@ -85,6 +101,8 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
     return '';
   });
   const [commentText, setCommentText] = useState('');
+  const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
   const [feedbackMessage, setFeedbackMessage] = useState<{
@@ -95,6 +113,7 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
   const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const commentsContainerRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Group comments into root comments and their replies
   const { rootComments, repliesMap, totalCount } = useMemo(() => {
@@ -167,7 +186,13 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsModalOpen(false);
+        if (lightboxImageUrl) {
+          setLightboxImageUrl(null);
+        } else if (pendingDelete && !isDeleting) {
+          setPendingDelete(null);
+        } else if (!isDeleting) {
+          setIsModalOpen(false);
+        }
       }
     };
 
@@ -176,7 +201,7 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
       document.body.style.overflow = originalOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isModalOpen]);
+  }, [isModalOpen, lightboxImageUrl, pendingDelete, isDeleting]);
 
   // Subscribe to real-time comments when modal is opened
   useEffect(() => {
@@ -191,7 +216,7 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
     return () => {
       unsubscribe();
     };
-  }, [characterId, isModalOpen]);
+  }, [characterId, isModalOpen, isHellMode]);
 
   // Handle rate-limit countdown interval
   useEffect(() => {
@@ -213,44 +238,117 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
     };
   }, [rateLimitSeconds]);
 
+  // Handle image selection from user's device (available for both users and admin)
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsProcessingImage(true);
+    setFeedbackMessage(null);
+    const res = await prepareCommentImage(file);
+    setIsProcessingImage(false);
+
+    if (res.success && res.url) {
+      setAttachedImage(res.url);
+    } else {
+      setFeedbackMessage({
+        type: 'error',
+        text: res.message || 'Không thể tải ảnh từ thiết bị. Vui lòng thử ảnh khác!',
+      });
+    }
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveAttachedImage = () => {
+    setAttachedImage(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  // Handle admin delete request (opens confirmation modal first; strictly targets only the single clicked comment)
+  const handleRequestDelete = (comment: CharacterComment) => {
+    if (!isAdmin || isDeleting) return;
+    setPendingDelete(comment);
+  };
+
+  // Execute permanent deletion of ONLY the selected comment ID after admin confirms
+  const handleConfirmDelete = async () => {
+    if (!isAdmin || !pendingDelete || isDeleting) return;
+
+    setIsDeleting(true);
+    setFeedbackMessage(null);
+
+    const targetComment = pendingDelete;
+    const res = await deleteCharacterComment(characterId, targetComment.id, isHellMode);
+
+    setIsDeleting(false);
+    setPendingDelete(null);
+
+    if (res.success) {
+      if (replyingTo && replyingTo.parentId === targetComment.id) {
+        setReplyingTo(null);
+      }
+      setFeedbackMessage({
+        type: 'success',
+        text: res.message || 'Đã xóa nhận xét này khỏi hệ thống.',
+      });
+      setTimeout(() => {
+        setFeedbackMessage(null);
+      }, 3500);
+    } else {
+      setFeedbackMessage({
+        type: 'error',
+        text: res.message || 'Không thể xóa nhận xét. Vui lòng thử lại!',
+      });
+    }
+  };
+
   // Handle submit comment or reply
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || isProcessingImage) return;
 
-    const trimmedName = userName.trim();
+    const effectiveName = isAdmin ? ADMIN_DISPLAY_NAME : userName.trim();
     const trimmedText = commentText.trim();
 
-    if (!trimmedName) {
+    if (!effectiveName) {
       setFeedbackMessage({ type: 'error', text: 'Vui lòng nhập Tên của bạn / Biệt danh!' });
       return;
     }
-    if (!trimmedText) {
+    if (!trimmedText && !attachedImage) {
       setFeedbackMessage({
         type: 'error',
-        text: replyingTo ? 'Vui lòng nhập nội dung phản hồi!' : 'Vui lòng nhập Lời nhắn cho chồng!',
+        text: replyingTo ? 'Vui lòng nhập nội dung hoặc thêm ảnh phản hồi!' : 'Vui lòng nhập lời nhắn hoặc thêm ảnh đính kèm!',
       });
       return;
     }
 
-    const currentRemaining = getCommentRateLimitRemaining();
-    if (currentRemaining > 0) {
-      setRateLimitSeconds(currentRemaining);
-      setFeedbackMessage({
-        type: 'error',
-        text: `Vui lòng đợi ${currentRemaining}s trước khi gửi tiếp!`,
-      });
-      return;
+    if (!isAdmin) {
+      const currentRemaining = getCommentRateLimitRemaining();
+      if (currentRemaining > 0) {
+        setRateLimitSeconds(currentRemaining);
+        setFeedbackMessage({
+          type: 'error',
+          text: `Vui lòng đợi ${currentRemaining}s trước khi gửi tiếp!`,
+        });
+        return;
+      }
     }
 
     setIsSubmitting(true);
     setFeedbackMessage(null);
 
-    // Save commenter name for future convenience
-    try {
-      localStorage.setItem('roblox_rp_commenter_name', trimmedName);
-    } catch {
-      // Ignore
+    // Save commenter name for future convenience (regular users only)
+    if (!isAdmin) {
+      try {
+        localStorage.setItem('roblox_rp_commenter_name', effectiveName);
+      } catch {
+        // Ignore
+      }
     }
 
     const wasReply = !!replyingTo;
@@ -259,19 +357,25 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
 
     const res = await postCharacterComment(
       characterId,
-      trimmedName,
+      effectiveName,
       trimmedText,
       targetParentId,
       targetReplyTo,
-      isHellMode
+      isHellMode,
+      isAdmin,
+      attachedImage
     );
 
     setIsSubmitting(false);
 
     if (res.success) {
       setCommentText('');
+      setAttachedImage(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setReplyingTo(null);
-      setRateLimitSeconds(5);
+      if (!isAdmin) {
+        setRateLimitSeconds(5);
+      }
       setFeedbackMessage({
         type: 'success',
         text: wasReply ? 'Đã gửi phản hồi thành công! 💬' : 'Đã gửi lời nhắn thành công! ✨',
@@ -301,9 +405,9 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
     }
   };
 
-  const displayCount = Math.max(totalCount, commentCount);
-  const isValidForm = userName.trim().length > 0 && commentText.trim().length > 0;
-  const isButtonDisabled = !isValidForm || isSubmitting || rateLimitSeconds > 0;
+  const displayCount = isModalOpen && !isLoading ? totalCount : commentCount;
+  const isValidForm = (isAdmin || userName.trim().length > 0) && (commentText.trim().length > 0 || Boolean(attachedImage));
+  const isButtonDisabled = !isValidForm || isSubmitting || isProcessingImage || (!isAdmin && rateLimitSeconds > 0);
 
   return (
     <>
@@ -525,68 +629,148 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                     {rootComments.slice(0, visibleCommentsCount).map((item) => {
                       const replies = repliesMap[item.id] || [];
                       const isCollapsed = !!collapsedThreads[item.id];
+                      const isAdminItem = Boolean(item.isAdmin);
+                      const displayAuthorName = isAdminItem ? ADMIN_DISPLAY_NAME : item.userName;
 
                       return (
                         <div
                           key={item.id}
-                          className={`p-3 rounded-2xl border text-xs transition-all gpu-accelerated content-auto ${
-                            isHellMode
-                              ? 'bg-red-950/30 border-red-900/50 hover:border-red-700/70 text-red-100'
-                              : 'bg-slate-50 hover:bg-white border-slate-200/80 hover:border-sky-200 text-slate-800 shadow-2xs'
+                          className={`relative p-3 rounded-2xl border text-xs transition-all gpu-accelerated content-auto ${
+                            isAdminItem
+                              ? isHellMode
+                                ? 'bg-gradient-to-br from-amber-950/35 via-[#1a0518] to-red-950/30 border-amber-500/45 border-l-[3px] border-l-amber-400 text-amber-50 shadow-xs'
+                                : 'bg-gradient-to-br from-amber-50/85 via-white to-rose-50/40 border-amber-300/80 border-l-[3px] border-l-amber-400 text-slate-800 shadow-xs'
+                              : isHellMode
+                                ? 'bg-red-950/30 border-red-900/50 hover:border-red-700/70 text-red-100'
+                                : 'bg-slate-50 hover:bg-white border-slate-200/80 hover:border-sky-200 text-slate-800 shadow-2xs'
                           }`}
                         >
-                          {/* Header: Author Name (Bold) + Timestamp */}
+                          {/* Header: Author Name (Bold) + Timestamp + Admin Delete (x) */}
                           <div className="flex items-center justify-between gap-2 mb-1.5">
                             <div className="flex items-center gap-2 min-w-0">
-                              {/* Roblox Avatar Initial Chip */}
-                              <div
-                                className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center font-black text-[10px] sm:text-xs uppercase shrink-0 shadow-2xs ${
-                                  isHellMode
-                                    ? 'bg-gradient-to-br from-red-600 to-rose-900 text-white'
-                                    : 'bg-gradient-to-br from-sky-400 to-blue-600 text-white'
-                                }`}
-                              >
-                                {item.userName ? item.userName.charAt(0) : 'R'}
-                              </div>
+                              {/* Avatar Chip */}
+                              {isAdminItem ? (
+                                <div className="w-6 h-6 rounded-lg overflow-hidden shrink-0 ring-1 ring-amber-400/80 shadow-2xs bg-amber-100">
+                                  <img
+                                    src={MONG_CHE_CHARACTER.avatarUrl}
+                                    alt={ADMIN_DISPLAY_NAME}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              ) : (
+                                <div
+                                  className={`w-5 h-5 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center font-black text-[10px] sm:text-xs uppercase shrink-0 shadow-2xs ${
+                                    isHellMode
+                                      ? 'bg-gradient-to-br from-red-600 to-rose-900 text-white'
+                                      : 'bg-gradient-to-br from-sky-400 to-blue-600 text-white'
+                                  }`}
+                                >
+                                  {displayAuthorName ? displayAuthorName.charAt(0) : 'R'}
+                                </div>
+                              )}
                               <span
                                 className={`font-black text-xs sm:text-sm truncate ${
-                                  isHellMode ? 'text-white' : 'text-slate-900'
+                                  isAdminItem
+                                    ? isHellMode
+                                      ? 'text-amber-200'
+                                      : 'text-amber-950'
+                                    : isHellMode
+                                      ? 'text-white'
+                                      : 'text-slate-900'
                                 }`}
                               >
-                                {item.userName}
+                                {displayAuthorName}
                               </span>
+                              {isAdminItem && (
+                                <span
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold tracking-wide shrink-0 border ${
+                                    isHellMode
+                                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                                      : 'bg-amber-100/90 text-amber-800 border-amber-300/80'
+                                  }`}
+                                >
+                                  <Crown className="w-2.5 h-2.5 stroke-[2.5]" />
+                                  <span>Admin</span>
+                                </span>
+                              )}
                             </div>
 
-                            <span
-                              className={`text-[10px] sm:text-xs font-medium flex items-center gap-1 shrink-0 ${
-                                isHellMode ? 'text-red-400/70' : 'text-slate-400'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3" />
-                              {formatRelativeTime(item.createdAt)}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span
+                                className={`text-[10px] sm:text-xs font-medium flex items-center gap-1 ${
+                                  isHellMode ? 'text-red-400/70' : 'text-slate-400'
+                                }`}
+                              >
+                                <Clock className="w-3 h-3" />
+                                {formatRelativeTime(item.createdAt)}
+                              </span>
+
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRequestDelete(item)}
+                                  title="Xóa nhận xét này"
+                                  aria-label="Xóa nhận xét này"
+                                  className="w-5 h-5 rounded-md flex items-center justify-center text-red-500 hover:text-red-600 hover:bg-red-500/15 transition-colors cursor-pointer active:scale-90 shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5 stroke-[2.75]" />
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           {/* Comment Content */}
-                          <p
-                            className={`leading-relaxed break-words whitespace-pre-wrap pl-7 sm:pl-8 text-xs sm:text-[13px] font-medium font-vietnamese ${
-                              isHellMode ? 'text-red-100/90' : 'text-slate-700'
-                            }`}
-                          >
-                            {item.commentText}
-                          </p>
+                          {item.commentText && (
+                            <p
+                              className={`leading-relaxed break-words whitespace-pre-wrap pl-7 sm:pl-8 text-xs sm:text-[13px] font-medium font-vietnamese ${
+                                isAdminItem
+                                  ? isHellMode
+                                    ? 'text-amber-50/95'
+                                    : 'text-slate-800'
+                                  : isHellMode
+                                    ? 'text-red-100/90'
+                                    : 'text-slate-700'
+                              }`}
+                            >
+                              {item.commentText}
+                            </p>
+                          )}
+
+                          {/* Attached Comment Image (Visible to all users) */}
+                          {item.imageUrl && (
+                            <div className="pl-7 sm:pl-8 mt-2">
+                              <button
+                                type="button"
+                                onClick={() => setLightboxImageUrl(item.imageUrl || null)}
+                                className={`block overflow-hidden rounded-xl border transition-opacity hover:opacity-95 cursor-zoom-in max-w-[230px] sm:max-w-[270px] ${
+                                  isHellMode
+                                    ? 'border-red-900/60 bg-black/40'
+                                    : 'border-slate-200 bg-slate-100/70'
+                                }`}
+                                title="Bấm để xem ảnh lớn"
+                              >
+                                <img
+                                  src={item.imageUrl}
+                                  alt={`Ảnh đính kèm từ ${displayAuthorName}`}
+                                  loading="lazy"
+                                  className="max-h-48 w-auto max-w-full object-contain block"
+                                />
+                              </button>
+                            </div>
+                          )}
 
                           {/* Action Row: Reply button & Collapse/Expand replies button */}
                           <div className="flex items-center justify-between gap-2 pl-7 sm:pl-8 mt-2 pt-1 border-t border-slate-200/40 dark:border-red-900/30">
                             <button
                               type="button"
-                              onClick={() => handleStartReply(item)}
+                              onClick={() => handleStartReply({ ...item, userName: displayAuthorName })}
                               className={`inline-flex items-center gap-1 font-bold text-[11px] px-2 py-0.5 rounded-lg transition-all cursor-pointer select-none active:scale-95 ${
                                 isHellMode
                                   ? 'text-red-400 hover:text-red-200 hover:bg-red-900/40'
                                   : 'text-sky-600 hover:text-sky-800 hover:bg-sky-100/70'
                               }`}
-                              title={`Phản hồi nhận xét của ${item.userName}`}
+                              title={`Phản hồi nhận xét của ${displayAuthorName}`}
                             >
                               <Reply className="w-3 h-3" />
                               <span>Phản hồi</span>
@@ -615,78 +799,155 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                           {/* Nested Replies Thread */}
                           {!isCollapsed && replies.length > 0 && (
                             <div className="mt-2.5 ml-4 sm:ml-6 pl-2.5 sm:pl-3.5 border-l-2 space-y-2 border-sky-200/80 dark:border-red-900/50">
-                              {replies.map((reply) => (
-                                <div
-                                  key={reply.id}
-                                  className={`p-2.5 rounded-xl border text-xs transition-all ${
-                                    isHellMode
-                                      ? 'bg-[#18041a]/95 border-red-900/40 text-red-100'
-                                      : 'bg-white border-slate-200/70 text-slate-800 shadow-2xs'
-                                  }`}
-                                >
-                                  {/* Reply header */}
-                                  <div className="flex items-center justify-between gap-2 mb-1">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <div
-                                        className={`w-5 h-5 rounded-md flex items-center justify-center font-black text-[9.5px] uppercase shrink-0 shadow-2xs ${
-                                          isHellMode
-                                            ? 'bg-gradient-to-br from-red-600 to-rose-900 text-white'
-                                            : 'bg-gradient-to-br from-sky-400 to-blue-600 text-white'
-                                        }`}
-                                      >
-                                        {reply.userName ? reply.userName.charAt(0) : 'R'}
+                              {replies.map((reply) => {
+                                const isAdminReply = Boolean(reply.isAdmin);
+                                const replyAuthorName = isAdminReply ? ADMIN_DISPLAY_NAME : reply.userName;
+
+                                return (
+                                  <div
+                                    key={reply.id}
+                                    className={`relative p-2.5 rounded-xl border text-xs transition-all ${
+                                      isAdminReply
+                                        ? isHellMode
+                                          ? 'bg-gradient-to-br from-amber-950/35 via-[#1c061a] to-red-950/25 border-amber-500/45 border-l-[3px] border-l-amber-400 text-amber-50'
+                                          : 'bg-gradient-to-br from-amber-50/85 via-white to-rose-50/35 border-amber-300/80 border-l-[3px] border-l-amber-400 text-slate-800 shadow-2xs'
+                                        : isHellMode
+                                          ? 'bg-[#18041a]/95 border-red-900/40 text-red-100'
+                                          : 'bg-white border-slate-200/70 text-slate-800 shadow-2xs'
+                                    }`}
+                                  >
+                                    {/* Reply header */}
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        {isAdminReply ? (
+                                          <div className="w-5 h-5 rounded-md overflow-hidden shrink-0 ring-1 ring-amber-400/80 shadow-2xs bg-amber-100">
+                                            <img
+                                              src={MONG_CHE_CHARACTER.avatarUrl}
+                                              alt={ADMIN_DISPLAY_NAME}
+                                              referrerPolicy="no-referrer"
+                                              className="w-full h-full object-cover"
+                                            />
+                                          </div>
+                                        ) : (
+                                          <div
+                                            className={`w-5 h-5 rounded-md flex items-center justify-center font-black text-[9.5px] uppercase shrink-0 shadow-2xs ${
+                                              isHellMode
+                                                ? 'bg-gradient-to-br from-red-600 to-rose-900 text-white'
+                                                : 'bg-gradient-to-br from-sky-400 to-blue-600 text-white'
+                                            }`}
+                                          >
+                                            {replyAuthorName ? replyAuthorName.charAt(0) : 'R'}
+                                          </div>
+                                        )}
+                                        <span
+                                          className={`font-black text-xs truncate ${
+                                            isAdminReply
+                                              ? isHellMode
+                                                ? 'text-amber-200'
+                                                : 'text-amber-950'
+                                              : isHellMode
+                                                ? 'text-white'
+                                                : 'text-slate-900'
+                                          }`}
+                                        >
+                                          {replyAuthorName}
+                                        </span>
+                                        {isAdminReply && (
+                                          <span
+                                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[9px] font-extrabold tracking-wide shrink-0 border ${
+                                              isHellMode
+                                                ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                                                : 'bg-amber-100/90 text-amber-800 border-amber-300/80'
+                                            }`}
+                                          >
+                                            <Crown className="w-2.5 h-2.5 stroke-[2.5]" />
+                                            <span>Admin</span>
+                                          </span>
+                                        )}
                                       </div>
-                                      <span
-                                        className={`font-black text-xs truncate ${
-                                          isHellMode ? 'text-white' : 'text-slate-900'
-                                        }`}
-                                      >
-                                        {reply.userName}
-                                      </span>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <span
+                                          className={`text-[9.5px] sm:text-[10px] font-medium flex items-center gap-1 ${
+                                            isHellMode ? 'text-red-400/70' : 'text-slate-400'
+                                          }`}
+                                        >
+                                          <Clock className="w-2.5 h-2.5" />
+                                          {formatRelativeTime(reply.createdAt)}
+                                        </span>
+
+                                        {isAdmin && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRequestDelete(reply)}
+                                            title="Xóa phản hồi này"
+                                            aria-label="Xóa phản hồi này"
+                                            className="w-5 h-5 rounded-md flex items-center justify-center text-red-500 hover:text-red-600 hover:bg-red-500/15 transition-colors cursor-pointer active:scale-90 shrink-0"
+                                          >
+                                            <X className="w-3.5 h-3.5 stroke-[2.75]" />
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
 
-                                    <span
-                                      className={`text-[9.5px] sm:text-[10px] font-medium flex items-center gap-1 shrink-0 ${
-                                        isHellMode ? 'text-red-400/70' : 'text-slate-400'
-                                      }`}
-                                    >
-                                      <Clock className="w-2.5 h-2.5" />
-                                      {formatRelativeTime(reply.createdAt)}
-                                    </span>
-                                  </div>
-
-                                  {/* Reply content with @mention */}
-                                  <p className="leading-relaxed break-words whitespace-pre-wrap pl-6 text-xs font-medium font-vietnamese">
-                                    {reply.replyToUserName && (
-                                      <span
-                                        className={`font-bold mr-1.5 ${
-                                          isHellMode ? 'text-amber-400' : 'text-sky-600'
-                                        }`}
-                                      >
-                                        @{reply.replyToUserName}
-                                      </span>
+                                    {/* Reply content with @mention */}
+                                    {(reply.replyToUserName || reply.commentText) && (
+                                      <p className="leading-relaxed break-words whitespace-pre-wrap pl-6 text-xs font-medium font-vietnamese">
+                                        {reply.replyToUserName && (
+                                          <span
+                                            className={`font-bold mr-1.5 ${
+                                              isHellMode ? 'text-amber-400' : 'text-sky-600'
+                                            }`}
+                                          >
+                                            @{reply.replyToUserName}
+                                          </span>
+                                        )}
+                                        {reply.commentText}
+                                      </p>
                                     )}
-                                    {reply.commentText}
-                                  </p>
 
-                                  {/* Sub-reply action */}
-                                  <div className="flex justify-end pl-6 mt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleStartReply(reply)}
-                                      className={`inline-flex items-center gap-1 font-bold text-[10.5px] px-1.5 py-0.5 rounded transition-colors cursor-pointer select-none active:scale-95 ${
-                                        isHellMode
-                                          ? 'text-red-400/90 hover:text-red-200 hover:bg-red-900/30'
-                                          : 'text-sky-600 hover:text-sky-800 hover:bg-sky-100/60'
-                                      }`}
-                                      title={`Phản hồi lại ${reply.userName}`}
-                                    >
-                                      <Reply className="w-2.5 h-2.5" />
-                                      <span>Phản hồi</span>
-                                    </button>
+                                    {/* Attached Reply Image */}
+                                    {reply.imageUrl && (
+                                      <div className="pl-6 mt-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => setLightboxImageUrl(reply.imageUrl || null)}
+                                          className={`block overflow-hidden rounded-xl border transition-opacity hover:opacity-95 cursor-zoom-in max-w-[200px] sm:max-w-[240px] ${
+                                            isHellMode
+                                              ? 'border-red-900/60 bg-black/40'
+                                              : 'border-slate-200 bg-slate-100/70'
+                                          }`}
+                                          title="Bấm để xem ảnh lớn"
+                                        >
+                                          <img
+                                            src={reply.imageUrl}
+                                            alt={`Ảnh đính kèm từ ${replyAuthorName}`}
+                                            loading="lazy"
+                                            className="max-h-40 w-auto max-w-full object-contain block"
+                                          />
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    {/* Sub-reply action */}
+                                    <div className="flex justify-end pl-6 mt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStartReply({ ...reply, userName: replyAuthorName })}
+                                        className={`inline-flex items-center gap-1 font-bold text-[10.5px] px-1.5 py-0.5 rounded transition-colors cursor-pointer select-none active:scale-95 ${
+                                          isHellMode
+                                            ? 'text-red-400/90 hover:text-red-200 hover:bg-red-900/30'
+                                            : 'text-sky-600 hover:text-sky-800 hover:bg-sky-100/60'
+                                        }`}
+                                        title={`Phản hồi lại ${replyAuthorName}`}
+                                      >
+                                        <Reply className="w-2.5 h-2.5" />
+                                        <span>Phản hồi</span>
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -749,42 +1010,81 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                         </div>
                       )}
 
-                      {/* Stylized "Biệt danh" Text Input */}
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label
-                            className={`font-bold text-[11px] sm:text-xs flex items-center gap-1.5 ${
-                              isHellMode ? 'text-red-200' : 'text-slate-600'
+                      {/* Author Identity: Auto Mộng chè badge for Admin, or Nickname input for regular users */}
+                      {isAdmin ? (
+                        <div
+                          className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border ${
+                            isHellMode
+                              ? 'bg-amber-950/35 border-amber-500/40 text-amber-100'
+                              : 'bg-amber-50/90 border-amber-200/90 text-amber-950'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-5 h-5 rounded-md overflow-hidden ring-1 ring-amber-400 shrink-0">
+                              <img
+                                src={MONG_CHE_CHARACTER.avatarUrl}
+                                alt={ADMIN_DISPLAY_NAME}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <span className="text-xs font-black truncate">{ADMIN_DISPLAY_NAME}</span>
+                            <span
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold border shrink-0 ${
+                                isHellMode
+                                  ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300/80'
+                              }`}
+                            >
+                              <Crown className="w-2.5 h-2.5 stroke-[2.5]" />
+                              <span>Admin</span>
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-semibold shrink-0 ${
+                              isHellMode ? 'text-amber-300/80' : 'text-amber-700/80'
                             }`}
                           >
-                            <User
-                              className={`w-3.5 h-3.5 ${
-                                isHellMode ? 'text-red-400' : 'text-sky-500'
-                              }`}
-                            />
-                            <span>Biệt danh của bạn:</span>
-                          </label>
-                          <span className="text-[10px] text-slate-400 italic">
-                            *Hiện công khai
+                            Trạng thái quản trị
                           </span>
                         </div>
-                        <input
-                          type="text"
-                          value={userName}
-                          onChange={(e) => setUserName(e.target.value)}
-                          maxLength={50}
-                          placeholder="Ví dụ: Vô danh, Fan cuồng, Em iu..."
-                          className={`w-full px-3 py-1.5 text-xs sm:text-sm rounded-xl border font-medium font-vietnamese outline-hidden transition-all ${
-                            isHellMode
-                              ? 'bg-red-950/40 border-red-800/80 text-white placeholder:text-red-400/50 focus:border-red-500 focus:bg-red-950/70'
-                              : 'bg-white border-slate-200 text-slate-800 placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100'
-                          }`}
-                        />
-                      </div>
+                      ) : (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              className={`font-bold text-[11px] sm:text-xs flex items-center gap-1.5 ${
+                                isHellMode ? 'text-red-200' : 'text-slate-600'
+                              }`}
+                            >
+                              <User
+                                className={`w-3.5 h-3.5 ${
+                                  isHellMode ? 'text-red-400' : 'text-sky-500'
+                                }`}
+                              />
+                              <span>Biệt danh của bạn:</span>
+                            </label>
+                            <span className="text-[10px] text-slate-400 italic">
+                              *Hiện công khai
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            value={userName}
+                            onChange={(e) => setUserName(e.target.value)}
+                            maxLength={50}
+                            placeholder="Ví dụ: Vô danh, Fan cuồng, Em iu..."
+                            className={`w-full px-3 py-1.5 text-xs sm:text-sm rounded-xl border font-medium font-vietnamese outline-hidden transition-all ${
+                              isHellMode
+                                ? 'bg-red-950/40 border-red-800/80 text-white placeholder:text-red-400/50 focus:border-red-500 focus:bg-red-950/70'
+                                : 'bg-white border-slate-200 text-slate-800 placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100'
+                            }`}
+                          />
+                        </div>
+                      )}
 
-                      {/* Multi-line "Nội dung nhận xét" Input Box */}
+                      {/* Multi-line "Nội dung nhận xét" Input Box + Simple Device Image Upload */}
                       <div>
-                        <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center justify-between gap-2 mb-1">
                           <label
                             className={`font-bold text-[11px] sm:text-xs flex items-center gap-1.5 ${
                               isHellMode ? 'text-red-200' : 'text-slate-600'
@@ -797,16 +1097,42 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                             />
                             <span>{replyingTo ? 'Nội dung phản hồi:' : 'Nội dung nhận xét:'}</span>
                           </label>
-                          <span
-                            className={`text-[10px] font-mono ${
-                              commentText.length >= 240
-                                ? 'text-rose-500 font-bold'
-                                : 'text-slate-400'
-                            }`}
-                          >
-                            {commentText.length}/250
-                          </span>
+
+                          <div className="flex items-center gap-2">
+                            <input
+                              ref={fileInputRef}
+                              type="file"
+                              accept="image/*"
+                              onChange={handleImageSelect}
+                              className="hidden"
+                            />
+                            <button
+                              type="button"
+                              disabled={isProcessingImage || isSubmitting}
+                              onClick={() => fileInputRef.current?.click()}
+                              title="Thêm ảnh từ thiết bị"
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 disabled:opacity-50 ${
+                                isHellMode
+                                  ? 'bg-red-950/60 hover:bg-red-900/70 text-red-200 border-red-800/70'
+                                  : 'bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-700 border-slate-200 hover:border-sky-300'
+                              }`}
+                            >
+                              <ImagePlus className="w-3.5 h-3.5" />
+                              <span>{isProcessingImage ? 'Đang tải...' : attachedImage ? 'Đổi ảnh' : 'Thêm ảnh'}</span>
+                            </button>
+
+                            <span
+                              className={`text-[10px] font-mono ${
+                                commentText.length >= 240
+                                  ? 'text-rose-500 font-bold'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {commentText.length}/250
+                            </span>
+                          </div>
                         </div>
+
                         <textarea
                           ref={textareaRef}
                           rows={2}
@@ -824,6 +1150,37 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                               : 'bg-white border-slate-200 text-slate-800 placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100'
                           }`}
                         />
+
+                        {/* Compact Selected Image Preview */}
+                        {attachedImage && (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <div className="relative inline-block">
+                              <img
+                                src={attachedImage}
+                                alt="Ảnh đã chọn"
+                                className={`h-14 w-14 object-cover rounded-xl border shadow-2xs ${
+                                  isHellMode ? 'border-red-800' : 'border-slate-200'
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                onClick={handleRemoveAttachedImage}
+                                title="Bỏ ảnh này"
+                                aria-label="Bỏ ảnh này"
+                                className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-xs cursor-pointer active:scale-90"
+                              >
+                                <X className="w-3 h-3 stroke-[3]" />
+                              </button>
+                            </div>
+                            <span
+                              className={`text-[11px] font-medium ${
+                                isHellMode ? 'text-red-300/80' : 'text-slate-500'
+                              }`}
+                            >
+                              Đã đính kèm ảnh (mọi người đều có thể xem)
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Feedback banner */}
@@ -862,7 +1219,7 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                           <Send className="w-4 h-4 stroke-[2.5]" />
                         )}
                         <span>
-                          {rateLimitSeconds > 0
+                          {!isAdmin && rateLimitSeconds > 0
                             ? `Đợi ${rateLimitSeconds}s trước khi gửi tiếp`
                             : isSubmitting
                               ? (replyingTo ? 'Đang gửi phản hồi...' : 'Đang gửi nhận xét...')
@@ -885,6 +1242,143 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                       )}
                     </form>
                   </div>
+
+                  {/* ADMIN DELETE CONFIRMATION DIALOG OVERLAY */}
+                  <AnimatePresence>
+                    {isAdmin && pendingDelete && (
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        onClick={() => {
+                          if (!isDeleting) setPendingDelete(null);
+                        }}
+                        className="absolute inset-0 z-20 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
+                      >
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.94, y: 8 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.94, y: 8 }}
+                          transition={{ duration: 0.18 }}
+                          onClick={(e) => e.stopPropagation()}
+                          className={`w-full max-w-xs sm:max-w-sm rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-3.5 font-vietnamese ${
+                            isHellMode
+                              ? 'bg-[#1a0518] border-red-800/80 text-red-50'
+                              : 'bg-white border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                isHellMode
+                                  ? 'bg-red-950 text-red-400 border border-red-800/70'
+                                  : 'bg-red-50 text-red-600 border border-red-200'
+                              }`}
+                            >
+                              <AlertTriangle className="w-5 h-5 stroke-[2.25]" />
+                            </div>
+                            <div className="min-w-0">
+                              <h4
+                                className={`font-black text-sm sm:text-base ${
+                                  isHellMode ? 'text-white' : 'text-slate-900'
+                                }`}
+                              >
+                                Bạn có chắc muốn xóa nhận xét này?
+                              </h4>
+                              <p
+                                className={`text-xs mt-1 leading-relaxed ${
+                                  isHellMode ? 'text-red-200/80' : 'text-slate-500'
+                                }`}
+                              >
+                                Chỉ xóa duy nhất nhận xét này khỏi toàn bộ hệ thống (không ảnh hưởng các nhận xét khác).
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Comment preview */}
+                          <div
+                            className={`rounded-xl px-3 py-2 text-xs border space-y-1.5 ${
+                              isHellMode
+                                ? 'bg-black/40 border-red-900/50 text-red-100/90'
+                                : 'bg-slate-50 border-slate-200/80 text-slate-700'
+                            }`}
+                          >
+                            <div className="font-black text-[11px] truncate">
+                              {pendingDelete.isAdmin ? ADMIN_DISPLAY_NAME : pendingDelete.userName}
+                            </div>
+                            {pendingDelete.commentText && (
+                              <p className="line-clamp-3 break-words whitespace-pre-wrap opacity-90">
+                                {pendingDelete.commentText}
+                              </p>
+                            )}
+                            {pendingDelete.imageUrl && (
+                              <img
+                                src={pendingDelete.imageUrl}
+                                alt="Ảnh trong nhận xét"
+                                className="h-16 w-auto max-w-full rounded-lg object-contain border border-slate-300/40"
+                              />
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={() => setPendingDelete(null)}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer active:scale-95 disabled:opacity-50 ${
+                                isHellMode
+                                  ? 'bg-red-950/50 hover:bg-red-900/60 border-red-800/70 text-red-200'
+                                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              Hủy
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isDeleting}
+                              onClick={handleConfirmDelete}
+                              className="px-3.5 py-2 rounded-xl text-xs font-black bg-red-600 hover:bg-red-700 text-white shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-60 flex items-center gap-1.5"
+                            >
+                              {isDeleting && (
+                                <span className="w-3.5 h-3.5 border-2 border-white/50 border-t-white rounded-full animate-spin" />
+                              )}
+                              <span>{isDeleting ? 'Đang xóa...' : 'Chắc chắn xóa'}</span>
+                            </button>
+                          </div>
+                        </motion.div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* FULL-SIZE IMAGE LIGHTBOX OVERLAY */}
+                  <AnimatePresence>
+                    {lightboxImageUrl && (
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        onClick={() => setLightboxImageUrl(null)}
+                        className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setLightboxImageUrl(null)}
+                          aria-label="Đóng ảnh"
+                          className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <X className="w-5 h-5 stroke-[2.5]" />
+                        </button>
+                        <img
+                          src={lightboxImageUrl}
+                          alt="Xem ảnh nhận xét"
+                          onClick={(e) => e.stopPropagation()}
+                          className="max-w-full max-h-full rounded-2xl object-contain shadow-2xl"
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </motion.div>
               </div>
             )}

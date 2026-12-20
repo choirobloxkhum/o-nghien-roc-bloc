@@ -238,6 +238,8 @@ app.get('/api/comments/:characterId', async (req, res) => {
       createdAt: number;
       parentId?: string | null;
       replyToUserName?: string | null;
+      isAdmin?: boolean;
+      imageUrl?: string | null;
     }> = [];
 
     for (const docSnap of snapshot.docs) {
@@ -265,6 +267,8 @@ app.get('/api/comments/:characterId', async (req, res) => {
         createdAt: data.createdAt || Date.now(),
         parentId: data.parentId || null,
         replyToUserName: data.replyToUserName || null,
+        isAdmin: Boolean(data.isAdmin),
+        imageUrl: data.imageUrl || null,
       });
     }
 
@@ -284,7 +288,7 @@ app.get('/api/comments/:characterId', async (req, res) => {
 app.post('/api/comments/:characterId', async (req, res) => {
   try {
     const { characterId } = req.params;
-    const { userName, commentText, fingerprint, parentId, replyToUserName } = req.body;
+    const { userName, commentText, fingerprint, parentId, replyToUserName, imageUrl } = req.body;
 
     if (!characterId) {
       return res.status(400).json({ success: false, message: 'Missing characterId' });
@@ -294,6 +298,17 @@ app.post('/api/comments/:characterId', async (req, res) => {
     const trimmedText = typeof commentText === 'string' ? commentText.trim() : '';
     const validParentId = typeof parentId === 'string' && parentId.trim() ? parentId.trim().slice(0, 128) : null;
     const validReplyTo = typeof replyToUserName === 'string' && replyToUserName.trim() ? replyToUserName.trim().slice(0, 50) : null;
+    const rawImageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+    const validImageUrl =
+      rawImageUrl.length > 11 &&
+      rawImageUrl.length <= 500000 &&
+      (rawImageUrl.startsWith('data:image/') || rawImageUrl.startsWith('https://'))
+        ? rawImageUrl
+        : null;
+
+    if (rawImageUrl && !validImageUrl) {
+      return res.status(400).json({ success: false, message: 'Ảnh đính kèm không hợp lệ hoặc quá dung lượng cho phép!' });
+    }
 
     if (!trimmedName) {
       return res.status(400).json({ success: false, message: 'Vui lòng nhập Tên của bạn / Biệt danh!' });
@@ -302,8 +317,8 @@ app.post('/api/comments/:characterId', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Tên không được vượt quá 50 ký tự!' });
     }
 
-    if (!trimmedText) {
-      return res.status(400).json({ success: false, message: 'Vui lòng nhập Lời nhắn / Nhận xét!' });
+    if (!trimmedText && !validImageUrl) {
+      return res.status(400).json({ success: false, message: 'Vui lòng nhập Lời nhắn hoặc chọn ảnh đính kèm!' });
     }
     if (trimmedText.length > 250) {
       return res.status(400).json({ success: false, message: 'Lời nhắn không được vượt quá 250 ký tự!' });
@@ -336,6 +351,7 @@ app.post('/api/comments/:characterId', async (req, res) => {
     };
     if (validParentId) commentPayload.parentId = validParentId;
     if (validReplyTo) commentPayload.replyToUserName = validReplyTo;
+    if (validImageUrl) commentPayload.imageUrl = validImageUrl;
 
     const itemsRef = collection(db, 'rp_comments', characterId, 'items');
     const docRef = await addDoc(itemsRef, commentPayload);

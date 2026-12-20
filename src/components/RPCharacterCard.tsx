@@ -495,6 +495,8 @@ export const RPCharacterCard = React.memo(RPCharacterCardComponent, (prev, next)
     prev.commentCount === next.commentCount &&
     prev.isHellMode === next.isHellMode &&
     prev.reducedMotion === next.reducedMotion &&
-    prev.rankBadge?.rank === next.rankBadge?.rank
+    prev.rankBadge?.rank === next.rankBadge?.rank &&
+    prev.isAdmin === next.isAdmin &&
+    prev.isUnlockedInHell === next.isUnlockedInHell
   );
 });

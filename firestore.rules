@@ -16,22 +16,50 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    function isAdmin() {
+      return request.auth != null &&
+             request.auth.token.email == 'hiendichai@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidCharacterComment(data, characterId) {
+      return data.keys().hasAll(['characterId', 'userName', 'commentText', 'createdAt']) &&
+             data.keys().hasOnly(['characterId', 'userName', 'commentText', 'createdAt', 'parentId', 'replyToUserName', 'isAdmin', 'imageUrl']) &&
+             data.characterId is string &&
+             data.characterId == characterId &&
+             data.characterId.size() > 0 &&
+             data.characterId.size() <= 128 &&
+             data.userName is string &&
+             data.userName.size() > 0 &&
+             data.userName.size() <= 50 &&
+             data.commentText is string &&
+             data.commentText.size() <= 250 &&
+             data.createdAt is number &&
+             (!('parentId' in data) || data.parentId == null || (data.parentId is string && data.parentId.size() <= 128)) &&
+             (!('replyToUserName' in data) || data.replyToUserName == null || (data.replyToUserName is string && data.replyToUserName.size() <= 50)) &&
+             (!('isAdmin' in data) || (data.isAdmin is bool && (data.isAdmin == false || isAdmin()))) &&
+             (!('imageUrl' in data) || data.imageUrl == null || (
+               data.imageUrl is string &&
+               data.imageUrl.size() > 11 &&
+               data.imageUrl.size() <= 500000 &&
+               (data.imageUrl[0:11] == 'data:image/' || data.imageUrl[0:8] == 'https://')
+             )) &&
+             (data.commentText.size() > 0 || ('imageUrl' in data && data.imageUrl is string && data.imageUrl.size() > 11));
+    }
+
     match /rp_comments/{characterId}/items/{commentId} {
       allow read: if true;
-      allow create: if request.resource.data.userName is string &&
-                       request.resource.data.userName.size() > 0 &&
-                       request.resource.data.userName.size() <= 50 &&
-                       request.resource.data.commentText is string &&
-                       request.resource.data.commentText.size() > 0 &&
-                       request.resource.data.commentText.size() <= 250 &&
-                       request.resource.data.characterId == characterId;
-      allow delete: if true;
+      allow create: if isValidCharacterComment(request.resource.data, characterId);
+      allow delete: if isAdmin();
       allow update: if false;
     }
 
     match /rp_comment_counts/{characterId} {
       allow read: if true;
-      allow write: if true;
+      allow create, update: if request.resource.data.keys().hasOnly(['count']) &&
+                               request.resource.data.count is number &&
+                               request.resource.data.count >= 0;
+      allow delete: if isAdmin();
     }
 
     match /artworks/{artworkId} {

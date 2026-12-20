@@ -40,6 +40,14 @@
         "replyToUserName": {
           "type": "string",
           "description": "Optional name of the user being replied to"
+        },
+        "isAdmin": {
+          "type": "boolean",
+          "description": "Whether the comment was posted by the verified admin (Mộng chè)"
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Optional compressed image data URL or HTTPS image URL attached to the comment"
         }
       },
       "required": ["characterId", "userName", "commentText", "createdAt"]
