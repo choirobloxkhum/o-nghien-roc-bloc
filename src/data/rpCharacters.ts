@@ -61,6 +61,26 @@ export const MONG_CHE_CHARACTER: RPCharacter = {
 // và gắn cờ isNew: true, cornerTag: 'MỚI' để hiển thị tag nổi bật ở góc phải trên cùng ảnh (tối đa 3 nhân vật).
 export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
   {
+    id: 'char-24-quach-hoang-gia-huy',
+    name: 'Quách Hoàng Gia Huy',
+    avatarUrl: 'https://i.ibb.co/pvHyKtxp/from-Pix-AI-2091269899119126650-1.png',
+    roleTag: 'Hiện đại',
+    tags: ['Hiện đại', 'Ngọt', 'sol', 'vợ chồng son', 'trai bắc x gái nam'],
+    tagline: '',
+    robuxDonations: 0,
+    personality: 'Hiện đại, Ngọt, sol, vợ chồng son, trai bắc x gái nam',
+    plotTitle: '',
+    plotSummary: 'Gâu gâu...làm vợ anh nha?',
+    fullPlot: '',
+    sampleDialogue: [],
+    playUrl: 'https://aistudio.google.com/app/prompts?state=%7B%22ids%22:%5B%221M358RjVkpcxiVS554TklBRXrAzz_mNRX%22%5D,%22action%22:%22open%22,%22userId%22:%22102834450421569886676%22,%22resourceKeys%22:%7B%7D%7D&usp=sharing',
+    plotUrl: 'https://www.facebook.com/share/p/1Cb8Tcd59s/',
+    voiceUrl: 'https://res.cloudinary.com/xi0o6gls/video/upload/v1797750392/ElevenLabs_2026-12-20T06_58_54_Thi%E1%BB%87u_Nguy%E1%BB%85n_-_Trustworthy_Approachable_pvc_s50_sim75_v4.mp3',
+    createdAt: now + 13000,
+    isNew: true,
+    cornerTag: 'MỚI',
+  },
+  {
     id: 'char-23-carlo-de-luca',
     name: 'Carlo De Luca',
     avatarUrl: 'https://i.ibb.co/0RbRmwx5/from-Pix-AI-2090348597896318169.png',
@@ -118,8 +138,6 @@ export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
     plotUrl: 'https://rentry.co/choirobloxkhum_Hayton',
     voiceUrl: 'https://res.cloudinary.com/xi0o6gls/video/upload/v1793511141/ElevenLabs_2026-11-01T05_31_28_Edward_-_British_Dark_Seductive_Low_pvc_sp100_s50_sb75_v4.mp3',
     createdAt: now + 10000,
-    isNew: true,
-    cornerTag: 'MỚI',
   },
   {
     id: 'char-20-le-minh-khai',
