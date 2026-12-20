@@ -338,8 +338,13 @@ export async function postCharacterComment(
   const fingerprint = getDeviceFingerprint();
   const now = Date.now();
 
-  // Regular users try API route first; Admin writes directly via authenticated Firestore SDK so Firestore rules verify hiendichai@gmail.com
-  if (!verifiedAdmin) {
+  // Detect static GitHub Pages host where Express /api/* routes do not exist
+  const isStaticHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.endsWith('.github.io') || window.location.protocol === 'file:');
+
+  // Regular users on full-stack host try API route first; on GitHub Pages or Admin posts, write directly to Firestore
+  if (!verifiedAdmin && !isStaticHost) {
     try {
       const res = await fetch(`/api/comments/${encodeURIComponent(targetId)}`, {
         method: 'POST',

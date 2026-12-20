@@ -1084,21 +1084,21 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
 
                       {/* Multi-line "Nội dung nhận xét" Input Box + Simple Device Image Upload */}
                       <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
                           <label
-                            className={`font-bold text-[11px] sm:text-xs flex items-center gap-1.5 ${
+                            className={`font-bold text-[11px] sm:text-xs flex items-center gap-1.5 shrink-0 ${
                               isHellMode ? 'text-red-200' : 'text-slate-600'
                             }`}
                           >
                             <Sparkles
-                              className={`w-3.5 h-3.5 ${
+                              className={`w-3.5 h-3.5 shrink-0 ${
                                 isHellMode ? 'text-amber-400' : 'text-amber-500'
                               }`}
                             />
                             <span>{replyingTo ? 'Nội dung phản hồi:' : 'Nội dung nhận xét:'}</span>
                           </label>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 shrink-0 ml-auto">
                             <input
                               ref={fileInputRef}
                               type="file"
@@ -1111,13 +1111,13 @@ export const RPCharacterComments: React.FC<RPCharacterCommentsProps> = ({
                               disabled={isProcessingImage || isSubmitting}
                               onClick={() => fileInputRef.current?.click()}
                               title="Thêm ảnh từ thiết bị"
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 disabled:opacity-50 ${
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 disabled:opacity-50 whitespace-nowrap ${
                                 isHellMode
                                   ? 'bg-red-950/60 hover:bg-red-900/70 text-red-200 border-red-800/70'
-                                  : 'bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-700 border-slate-200 hover:border-sky-300'
+                                  : 'bg-white hover:bg-sky-50 text-slate-700 hover:text-sky-700 border-slate-300 hover:border-sky-400'
                               }`}
                             >
-                              <ImagePlus className="w-3.5 h-3.5" />
+                              <ImagePlus className="w-3.5 h-3.5 shrink-0" />
                               <span>{isProcessingImage ? 'Đang tải...' : attachedImage ? 'Đổi ảnh' : 'Thêm ảnh'}</span>
                             </button>
 
