@@ -61,6 +61,26 @@ export const MONG_CHE_CHARACTER: RPCharacter = {
 // và gắn cờ isNew: true, cornerTag: 'MỚI' để hiển thị tag nổi bật ở góc phải trên cùng ảnh (tối đa 3 nhân vật).
 export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
   {
+    id: 'char-25-tong-trac-viet',
+    name: 'Tống Trác Việt',
+    avatarUrl: 'https://i.ibb.co/TM0b82W9/from-Pix-AI-2092059975601740517.png',
+    roleTag: 'Hiện đại',
+    tags: ['Ngọt', 'Hiện đại', 'char dăm', 'nông dân x giáo viên'],
+    tagline: '',
+    robuxDonations: 0,
+    personality: 'Ngọt, Hiện đại, char dăm, nông dân x giáo viên',
+    plotTitle: '',
+    plotSummary: 'cho anh xem quần lót rồi lên xe đi...',
+    fullPlot: '',
+    sampleDialogue: [],
+    playUrl: 'https://aistudio.google.com/app/prompts?state=%7B%22ids%22:%5B%221wdUFhiB2Bsm-ZuEK3us1yacQQGnYhPq-%22%5D,%22action%22:%22open%22,%22userId%22:%22102834450421569886676%22,%22resourceKeys%22:%7B%7D%7D&usp=sharing',
+    plotUrl: 'https://www.facebook.com/share/p/1ATEuVML72/',
+    voiceUrl: 'https://res.cloudinary.com/xi0o6gls/video/upload/v1797937746/ElevenLabs_2026-12-22T11_06_37_Yao_Yuan_Wu_-_Warm_Sweet_and_Friendly_pvc_s50_sim75_v4.mp3',
+    createdAt: now + 14000,
+    isNew: true,
+    cornerTag: 'MỚI',
+  },
+  {
     id: 'char-24-quach-hoang-gia-huy',
     name: 'Quách Hoàng Gia Huy',
     avatarUrl: 'https://i.ibb.co/pvHyKtxp/from-Pix-AI-2091269899119126650-1.png',
@@ -117,8 +137,6 @@ export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
     plotUrl: 'https://www.facebook.com/share/p/18n8FuoP3v/',
     voiceUrl: 'https://res.cloudinary.com/rjqnkepv/video/upload/v1797650854/ElevenLabs_2026-12-14T10_01_02_OldTree_-_Deep_Calm_Korean_Narrator_pvc_s50_sim75_v4_1.mp3',
     createdAt: now + 11000,
-    isNew: true,
-    cornerTag: 'MỚI',
   },
   {
     id: 'char-21-hayton-donovan',
