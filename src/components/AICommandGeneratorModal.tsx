@@ -18,6 +18,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { playUiClick } from '../utils/audio';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { generateClientRPDirective } from '../utils/clientAiCommandEngine';
+import { formatFriendlyAiError, isStaticHosting } from '../utils/aiErrorUtils';
 
 interface AIChatMessage {
   id: string;
@@ -324,39 +325,70 @@ Tôi đã được huấn luyện đầy đủ về **Khung Sườn 7 Khối Chu
 
     try {
       let replyText: string | null = null;
+      let shouldFallbackToClient = isStaticHosting();
 
-      try {
-        const response = await fetch('/api/ai/command-chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messages: newHistory.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-          }),
-        });
+      if (!shouldFallbackToClient) {
+        try {
+          const response = await fetch('/api/ai/command-chat', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              messages: newHistory.map((m) => ({
+                role: m.role,
+                content: m.content,
+              })),
+            }),
+          });
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.success && data.reply) {
-            replyText = data.reply;
+          if (response.ok) {
+            const data = await response.json();
+            if (data.success && data.reply) {
+              replyText = data.reply;
+            }
+          } else if (response.status === 404 || response.status === 405) {
+            // Static host without backend API route
+            shouldFallbackToClient = true;
+          } else {
+            let serverMessage = '';
+            try {
+              const errData = await response.json();
+              serverMessage = errData?.message || '';
+            } catch {
+              // Ignore non-JSON error body
+            }
+            throw new Error(
+              serverMessage ||
+                formatFriendlyAiError({ status: response.status })
+            );
+          }
+        } catch (serverErr: any) {
+          // Only fall back to client engine if the backend request itself could not reach a server
+          if (serverErr instanceof TypeError) {
+            console.warn(
+              'Backend server unavailable, attempting Client-Side AI (GitHub Pages fallback)...',
+              serverErr
+            );
+            shouldFallbackToClient = true;
+          } else {
+            throw serverErr;
           }
         }
-      } catch (serverErr) {
-        console.warn('Backend server unavailable, attempting Client-Side AI (GitHub Pages fallback)...', serverErr);
       }
 
-      // If backend is not available (e.g. running on GitHub Pages Static Hosting), fallback to Client-Side AI Engine
-      if (!replyText) {
-        replyText = await generateClientRPDirective(
-          newHistory.map((m) => ({
-            role: m.role,
-            content: m.content,
-          }))
-        );
+      // If running on GitHub Pages / static host, call Client-Side AI Engine directly
+      if (!replyText && shouldFallbackToClient) {
+        try {
+          replyText = await generateClientRPDirective(
+            newHistory.map((m) => ({
+              role: m.role,
+              content: m.content,
+            }))
+          );
+        } catch (clientErr) {
+          throw new Error(formatFriendlyAiError(clientErr));
+        }
       }
 
       if (replyText) {
@@ -375,7 +407,7 @@ Tôi đã được huấn luyện đầy đủ về **Khung Sườn 7 Khối Chu
           {
             id: `err-${Date.now()}`,
             role: 'model',
-            content: `⚠️ Không thể khởi tạo lệnh AI lúc này. Vui lòng thử lại sau!`,
+            content: `⚠️ Không thể khởi tạo lệnh AI lúc này. Vui lòng thử lại sau giây lát!`,
             timestamp: Date.now(),
           },
         ]);
@@ -386,7 +418,7 @@ Tôi đã được huấn luyện đầy đủ về **Khung Sườn 7 Khối Chu
         {
           id: `err-${Date.now()}`,
           role: 'model',
-          content: `⚠️ Lỗi kết nối tới AI: ${err?.message || 'Vui lòng kiểm tra lại kết nối mạng hoặc thử lại sau giây lát!'}`,
+          content: `⚠️ ${formatFriendlyAiError(err) === 'Không thể tạo lệnh AI lúc này. Bạn vui lòng thử lại sau giây lát nhé!' && err?.message && !String(err.message).includes('{') ? err.message : formatFriendlyAiError(err)}`,
           timestamp: Date.now(),
         },
       ]);

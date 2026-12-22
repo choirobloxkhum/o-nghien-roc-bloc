@@ -677,10 +677,10 @@ app.post('/api/ai/command-chat', async (req, res) => {
     });
   } catch (err: any) {
     console.error('[AI Command Error]:', err);
-    res.status(500).json({
+    const { formatFriendlyAiError, getAiErrorHttpStatus } = await import('./src/utils/aiErrorUtils');
+    res.status(getAiErrorHttpStatus(err)).json({
       success: false,
-      error: String(err?.message || err),
-      message: 'Không thể khởi tạo lệnh AI lúc này. Vui lòng thử lại!',
+      message: formatFriendlyAiError(err),
     });
   }
 });

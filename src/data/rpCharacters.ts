@@ -392,7 +392,7 @@ export const INITIAL_RP_CHARACTERS: RPCharacter[] = [
     hellPlotSummary: 'Bà xã...việc này kì quá. Thả anh ra đi..',
     fullPlot: '',
     sampleDialogue: [],
-    playUrl: 'https://aistudio.google.com/app/prompts?state=%7B%22ids%22:%5B%2219ZUYJp7bX64iY5bTz_DVt4bVgHMgwPOr%22%5D,%22action%22:%22open%22,%22userId%22:%22102834450421569886676%22,%22resourceKeys%22:%7B%7D%7D',
+    playUrl: 'https://aistudio.google.com/app/prompts?state=%7B%22ids%22:%5B%221qBFHHUbdA5gWODPOnoATRngXy6Uu8LUJ%22%5D,%22action%22:%22open%22,%22userId%22:%22102834450421569886676%22,%22resourceKeys%22:%7B%7D%7D&usp=sharing',
     plotUrl: 'https://rentry.org/thetri_choirobloxkhum',
     voiceUrl: 'https://res.cloudinary.com/ygmarp6t/video/upload/v1787311779/ElevenLabs_2026-08-20T15_00_31_Hung_Tran_-_Deep_Calm_and_Reflective_pvc_sp105_s50_sb75_v3.mp3',
     createdAt: now - 1000,
